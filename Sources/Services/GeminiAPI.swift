@@ -4,7 +4,8 @@ import Foundation
 /// 직접 Gemini 분석 (BYOK, 서버 없이) — 확장 bg.js analyzeDirect 포팅.
 /// 키는 x-goog-api-key 헤더 세팅 외 어디에도 쓰지 않는다.
 final class GeminiAPI: Sendable {
-    static let model = "gemini-flash-lite-latest"   // v1 결정: 설정 비노출
+    static let model = "gemini-3.5-flash-lite"   // v1 결정: 설정 비노출. latest 별칭 금지 —
+    // 구글이 대상 모델을 바꾸면 품질 기준선이 조용히 무효가 된다 (재현성).
     private static let base = "https://generativelanguage.googleapis.com/v1beta/models"
     private let session: URLSession
     private let assets: Bundle

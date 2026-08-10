@@ -54,7 +54,7 @@ struct GeminiAPITests {
         #expect(result.analysis.duration == 120)               // 메타 주입
         let request = try #require(GeminiAPIStub.shared.capturedRequest)
         #expect(request.url?.absoluteString.contains(
-            "models/gemini-flash-lite-latest:generateContent") == true)
+            "models/gemini-3.5-flash-lite:generateContent") == true)
         #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == "test-key")
         let body = try JSONSerialization.jsonObject(
             with: try #require(GeminiAPIStub.shared.capturedBody)) as! [String: Any]
