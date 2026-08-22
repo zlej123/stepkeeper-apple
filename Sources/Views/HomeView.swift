@@ -37,7 +37,7 @@ struct HomeView: View {
                     }
                 }
             }
-            Section("New document") {
+            Section {
                 TextField("YouTube URL", text: $urlText)
                     .autocorrectionDisabled()
                 HStack {
@@ -50,6 +50,12 @@ struct HomeView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(YouTubeURL.videoID(from: urlText) == nil)
                 }
+            } header: {
+                Text("New document")
+            } footer: {
+                // 무료 계정 빌드엔 공유 확장이 없어 유튜브 공유 시트에 앱이 안 뜬다 — 이 경로가
+                // 유일한 진입인데 아무도 알려주지 않았다 (실기기 보고: "유튜브에서 문서를 안 만들던데").
+                Text("From YouTube: tap Share → Copy link, then come back and tap Paste.")
             }
             Section("Recent") {
                 if documents.isEmpty {

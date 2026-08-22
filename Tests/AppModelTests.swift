@@ -210,6 +210,47 @@ struct AppModelTests {
                 == .retryAnalysis)
         #expect(AppModel.flowFailure(for: PlayerError.metadataTimeout).recovery
                 == .retryAnalysis)
+        #expect(AppModel.flowFailure(for: StepkipperAPIError.geminiTimeout).recovery
+                == .retryAnalysis)
+    }
+
+    /// 실기기에서 화면이 잠기면 앱이 서스펜드되고 Gemini 연결이 끊긴다. 그 실패를 "인터넷 연결을
+    /// 확인하세요"로 보여주면 사용자는 원인을 알 수 없다 — 백그라운드에 다녀온 뒤의 연결 실패·시간
+    /// 초과는 중단이 원인이라고 말한다. 키 오류처럼 서스펜드와 무관한 실패는 덮어쓰지 않는다.
+    @Test func backgroundInterruptionExplainsConnectionFailures() {
+        let cut = String(localized: "Analysis was cut off when the screen locked or the app went to the background — keep this screen open and try again")
+        for error: StepkipperAPIError in [.geminiNetwork("reset"), .geminiTimeout, .network("x")] {
+            let failure = AppModel.flowFailure(for: error, interrupted: true)
+            #expect(failure.message == cut, "\(error)")
+            #expect(failure.recovery == .retryAnalysis)
+        }
+        let key = AppModel.flowFailure(for: StepkipperAPIError.invalidKey, interrupted: true)
+        #expect(key.recovery == .settingsAndRetry)
+        #expect(key.message != cut)
+        // 중단이 없었으면 원래 문구 그대로
+        #expect(AppModel.flowFailure(for: StepkipperAPIError.geminiNetwork("x")).message != cut)
+    }
+
+    @Test func longRunningStagesAreTheWaitingOnes() {
+        #expect(FlowStage.analyzing(duration: 10).isLongRunning)
+        #expect(FlowStage.capturing(current: 1, total: 3).isLongRunning)
+        #expect(FlowStage.autoPicking.isLongRunning)
+        #expect(FlowStage.building.isLongRunning)
+        #expect(!FlowStage.idle.isLongRunning)
+        #expect(!FlowStage.loadingPlayer.isLongRunning)
+        #expect(!FlowStage.readyToAnalyze(duration: 10, title: "t").isLongRunning)
+        #expect(!FlowStage.picking.isLongRunning)
+    }
+
+    @Test func backgroundIsOnlyRecordedWhileWaiting() {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("appmodel-bg-\(UUID().uuidString)")
+        let model = makeModel(root: root)
+        model.noteEnteredBackground()
+        #expect(!model.wentToBackgroundDuringRun)          // idle — 기록 안 함
+        model.stage = .analyzing(duration: 30)
+        model.noteEnteredBackground()
+        #expect(model.wentToBackgroundDuringRun)
     }
 
     @Test func saveFailureRetriesOnlyThePreservedBuildPayload() async throws {

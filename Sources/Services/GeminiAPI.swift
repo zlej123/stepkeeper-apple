@@ -93,6 +93,12 @@ final class GeminiAPI: Sendable {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            // 시간 초과는 "인터넷 연결을 확인하세요"가 아니다 — 와이파이가 멀쩡한 사용자에게
+            // 정반대 안내가 나가 "그냥 안 되는 앱"으로 읽힌다 (실기기 리뷰). 긴 영상·느린
+            // 무료 티어에서 180초를 넘기면 그 사실을 그대로 말한다.
+            if (error as? URLError)?.code == .timedOut {
+                throw StepkipperAPIError.geminiTimeout
+            }
             throw StepkipperAPIError.geminiNetwork(String(describing: error))
         }
         guard let http = response as? HTTPURLResponse else {

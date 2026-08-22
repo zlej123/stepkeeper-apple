@@ -5,3 +5,5 @@ DerivedData/
 xcuserdata/
 .superpowers/
 build/
+.build/
+__pycache__/

@@ -1662,6 +1662,94 @@
           }
         }
       }
+    },
+    "Analysis timed out — try again, or try a shorter video": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분석이 시간 초과됐어요 — 다시 시도하거나 더 짧은 영상으로 해보세요"
+          }
+        }
+      }
+    },
+    "Analysis was cut off when the screen locked or the app went to the background — keep this screen open and try again": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면이 잠기거나 앱이 백그라운드로 가면서 분석이 끊겼어요 — 이 화면을 열어둔 채 다시 시도해 주세요"
+          }
+        }
+      }
+    },
+    "Keep this screen open — about %lld min. Locking the phone or switching apps will stop it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 화면을 열어두세요 — 약 %lld분 걸려요. 폰을 잠그거나 다른 앱으로 가면 멈춥니다."
+          }
+        }
+      }
+    },
+    "From YouTube: tap Share → Copy link, then come back and tap Paste.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유튜브에서: 공유 → 링크 복사 후, 돌아와서 붙여넣기를 누르세요."
+          }
+        }
+      }
+    },
+    "Stop the analysis?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분석을 중단할까요?"
+          }
+        }
+      }
+    },
+    "Progress so far will be lost.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금까지 진행한 내용이 사라집니다."
+          }
+        }
+      }
+    },
+    "Stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중단"
+          }
+        }
+      }
+    },
+    "Keep going": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "계속하기"
+          }
+        }
+      }
     }
   }
 }

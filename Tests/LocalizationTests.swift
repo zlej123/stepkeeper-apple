@@ -35,6 +35,12 @@ struct LocalizationTests {
 
         let failed = korean.localizedString(forKey: "%@ capture failed", value: nil, table: nil)
         #expect(String(format: failed, "1:02") == "1:02 캡처 실패")
+
+        let wait = korean.localizedString(
+            forKey: "Keep this screen open — about %lld min. Locking the phone or switching apps will stop it.",
+            value: nil, table: nil)
+        #expect(String(format: wait, Int64(7))
+                == "이 화면을 열어두세요 — 약 7분 걸려요. 폰을 잠그거나 다른 앱으로 가면 멈춥니다.")
     }
 
     @Test func pickerAccessibilityVocabularyIsTranslated() throws {

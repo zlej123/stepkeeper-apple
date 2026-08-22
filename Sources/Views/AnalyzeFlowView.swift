@@ -4,6 +4,7 @@ struct AnalyzeFlowView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showSettings = false
+    @State private var confirmCancel = false
 
     /// 캡처가 끝난 단계(선택·조립·완료)에선 플레이어를 숨겨 화면 전체를 내준다 (UX 피드백 반영).
     /// bridge가 WKWebView를 소유하므로 뷰 트리에서 빠져도 상태는 유지된다.
@@ -51,10 +52,25 @@ struct AnalyzeFlowView: View {
         .navigationBarBackButtonHidden()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(dismissalLabel) { model.reset(); dismiss() }
+                Button(dismissalLabel) {
+                    // 몇 분 진행된 작업이 오탭 한 번에 사라지지 않게 — 긴 단계에서만 확인
+                    if model.stage.isLongRunning { confirmCancel = true } else { model.reset(); dismiss() }
+                }
             }
         }
+        .confirmationDialog("Stop the analysis?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Stop", role: .destructive) { model.reset(); dismiss() }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text("Progress so far will be lost.")
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
+    }
+
+    /// 대기 시간 어림 — 실측 한 점(16:21 영상 → 분석+캡처 약 7분)에서 잡은 비율이라 거칠다.
+    /// 정확한 예측이 아니라 "몇 초가 아니라 몇 분"이라는 규모를 알리는 것이 목적이다.
+    static func estimatedMinutes(_ duration: Int) -> Int {
+        max(1, (duration + 149) / 150)
     }
 
     @ViewBuilder private var stageView: some View {
@@ -84,7 +100,14 @@ struct AnalyzeFlowView: View {
                     .buttonStyle(.borderedProminent)
             }
         case .analyzing(let duration):
-            ProgressView("Analyzing the video… (\(MarkdownBuilder.hms(duration)), \(model.profile))")
+            VStack(spacing: 8) {
+                ProgressView("Analyzing the video… (\(MarkdownBuilder.hms(duration)), \(model.profile))")
+                // 가장 긴 구간이 무한 스피너라 사용자가 폰을 내려놓거나 다른 앱으로 가는데,
+                // 그게 곧 실패 조건이다. 화면은 깨워두지만(AppModel) 앱 전환·수동 잠금은 못 막는다.
+                Text("Keep this screen open — about \(Self.estimatedMinutes(duration)) min. Locking the phone or switching apps will stop it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         case .capturing(let current, let total):
             ProgressView("Capturing frames… \(current)/\(total)")
         case .autoPicking:
