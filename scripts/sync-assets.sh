@@ -16,7 +16,11 @@ done
 mkdir -p "Resources/skill-core/engine"
 cp "$SRC/engine/rules.md" "Resources/skill-core/engine/rules.md"
 cp "$SRC/engine/highrisk.json" "Resources/skill-core/engine/highrisk.json"
+# 템플릿만 브랜딩한다. schema.json은 asset digest(rules+prompt+schema)의 입력이라 한 글자만
+# 바뀌어도 코어·확장과 다른 값이 나와 자산 버전별 품질 집계에서 apple만 다른 버킷이 됐다
+# (실측: core cd4ee50a0f15 vs apple 3419b4fb916d). 스키마 title은 사용자에게 보이지 않고
+# 로드 시 메타 키로 벗겨지므로 브랜딩할 이유가 없다.
 python3 scripts/apple_brand.py \
-  Resources/skill-core/generic/template*.md Resources/skill-core/generic/schema.json \
-  Resources/skill-core/recipe/template*.md Resources/skill-core/recipe/schema.json
+  Resources/skill-core/generic/template*.md \
+  Resources/skill-core/recipe/template*.md
 echo "synced skill-core assets from $SRC"

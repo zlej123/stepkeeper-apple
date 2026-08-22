@@ -15,7 +15,11 @@ struct CandidateTimes: Equatable, Sendable {
 
     init(step: Step?, center: Int, duration: Int, guideType: String) {
         self.center = center
-        let last = max(0, duration - 1)
+        // duration을 모르면(0) 상한을 강제하지 않는다 — 코어 capture.py와 동일. 예전에는 last=0이
+        // 되어 after가 0으로 접히면서 {before:116, center:117, after:0} 같은 역전이 나왔다: 세 후보
+        // 중 한 장이 영상 첫 프레임이 되고 픽커에서 그게 정답처럼 보인다. 앱은 분석에 duration이
+        // 없으면 0을 넘기므로(AppModel.captureCandidates) 실제로 도달 가능한 경로다.
+        let last = duration > 0 ? max(0, duration - 1) : center + Self.defaultSpreadLimit
         let limit = guideType == "action" ? Self.actionSpreadLimit : Self.defaultSpreadLimit
         let spread: Int
         if let step {

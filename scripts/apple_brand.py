@@ -9,8 +9,7 @@ REPLACEMENTS = (
     ("kept with stepkeeper", "kept with stepkipper"),
     ("stepkeeper로 생성", "stepkipper로 생성"),
     ("stepkeeper で作成", "stepkipper で作成"),
-    ("stepkeeper generic analysis result", "stepkipper generic analysis result"),
-    ("stepkeeper recipe analysis result", "stepkipper recipe analysis result"),
+    # schema.json title은 의도적으로 제외 — asset digest 입력이라 코어와 값이 갈린다 (sync-assets.sh 참고)
 )
 
 

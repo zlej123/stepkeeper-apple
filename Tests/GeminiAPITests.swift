@@ -164,8 +164,27 @@ struct GeminiAPITests {
 }
 
 struct AssetDigestTests {
-    /// 코어 analyze.asset_digest와 같은 알고리즘·순서(rules → prompt → schema) — 교차 검증은
-    /// 커밋 시점에 python/Swift 동일 출력(163eae0a4edd, generic)으로 확인했다.
+    /// 브랜딩(stepkipper)은 템플릿에만 닿아야 한다. 다이제스트 입력(rules·prompt·schema)에
+    /// 브랜드가 섞이면 코어·확장과 값이 영구히 갈린다 — 한 번 그랬다.
+    @Test func digestInputsAreNotBranded() throws {
+        for profile in ["generic", "recipe"] {
+            for (name, ext) in [("prompt", "md"), ("schema", "json")] {
+                let url = try #require(Bundle.main.url(
+                    forResource: name, withExtension: ext, subdirectory: "skill-core/\(profile)"))
+                let text = try String(contentsOf: url, encoding: .utf8)
+                #expect(!text.contains("stepkipper"), "\(profile)/\(name).\(ext)에 브랜드가 섞였다")
+            }
+        }
+        let rules = try #require(Bundle.main.url(
+            forResource: "rules", withExtension: "md", subdirectory: "skill-core/engine"))
+        #expect(!(try String(contentsOf: rules, encoding: .utf8)).contains("stepkipper"))
+    }
+
+    /// 코어 analyze.asset_digest와 같은 알고리즘·순서(rules → prompt → schema). 교차 검증:
+    /// 2026-08-22 python/node/Swift 세 구현이 generic cd4ee50a0f15 · recipe 1840e4b3e70d로 일치.
+    /// (2026-07-31~08-21 사이에는 schema.json title 브랜딩 때문에 apple만 다른 값이었다 —
+    /// 알고리즘이 아니라 입력 바이트가 갈렸다. 그래서 아래에 "브랜딩이 해시 입력을 건드리지
+    /// 않는다"는 불변식을 따로 고정한다.)
     /// 자산이 sync로 바뀌면 값은 함께 바뀌므로 여기서는 계약(형식·결정성·구분)만 고정한다.
     @Test func digestIsDeterministicAndProfileSpecific() throws {
         let api = GeminiAPI()
