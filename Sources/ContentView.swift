@@ -14,7 +14,10 @@ struct ContentView: View {
                 if let server = ProcessInfo.processInfo.environment["STEPKIPPER_SERVER_URL"] {
                     UserDefaults.standard.set(server, forKey: Settings.serverURLKey)
                 }
-                try? KeychainStore.geminiKey.save("e2e-stub-key")
+                // 실키 E2E: SIMCTL_CHILD_STEPKIPPER_E2E_KEY로 실제 Gemini 경로를 검증한다.
+                // 값이 없으면 종전대로 스텁 — 서버 목킹 E2E가 깨지지 않는다.
+                let e2eKey = ProcessInfo.processInfo.environment["STEPKIPPER_E2E_KEY"]
+                try? KeychainStore.geminiKey.save(e2eKey ?? "e2e-stub-key")
                 if ProcessInfo.processInfo.environment["STEPKIPPER_LINK_MODE"] == "1" {
                     UserDefaults.standard.set(true, forKey: Settings.linkModeKey)
                 }
