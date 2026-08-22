@@ -25,7 +25,7 @@ struct AppModelTests {
             documentStore: DocumentStore(root: root),
             defaults: defaults,
             makeAPI: { StepkipperAPI(baseURL: $0, session: session) },
-            makeGeminiAPI: { GeminiAPI(session: session) })
+            makeGeminiAPI: { GeminiAPI(session: session, retryDelays: []) })
     }
 
     @Test func detectsRecipeProfileFromTitle() {
@@ -195,6 +195,39 @@ struct AppModelTests {
         #expect(serverFailure.recovery == .settingsAndRetry)
     }
 
+    /// 모델이 같은 guide id를 두 번 주면 예전 defaultPicks()가 uniqueKeysWithValues로 트랩해,
+    /// 분석·캡처를 다 마친 뒤 픽커 진입에서 앱이 죽었다 (코어 contract.py가 실측한 계약 위반).
+    @Test func duplicateGuideIDsDoNotCrashTheDefaultPicks() {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("appmodel-dup-\(UUID().uuidString)")
+        let model = makeModel(root: root)
+        let guide = VisualGuide(
+            id: "vg-1", stepId: 1, sourcePhrase: "s", phrase: "p", type: "state",
+            whatToShow: "w", bestVisualTimestamp: 10, guideText: "g", importance: 0.5)
+        model.captures = [
+            GuideCapture(guide: guide, candidates: [
+                CaptureCandidate(slot: "center", time: 10, jpeg: Data([0xFF]))]),
+            GuideCapture(guide: guide, candidates: [
+                CaptureCandidate(slot: "center", time: 10, jpeg: nil)]),
+        ]
+        let picks = model.defaultPicks()
+        #expect(picks.count == 1)
+        #expect(picks["vg-1"] == "center")      // 첫 항목이 남는다
+    }
+
+    /// 세대 가드는 늦게 온 결과를 무시할 뿐 요청을 멈추지 못했다 — reset()은 플로우 Task를
+    /// 취소해 진행 중인 Gemini 요청·캡처 await를 협조적으로 끊는다.
+    @Test func resetCancelsTheFlowTask() async {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("appmodel-cancel-\(UUID().uuidString)")
+        let model = makeModel(root: root)
+        await model.finishPicking(picks: [:])           // 공개 진입점 → 소유 Task 생성
+        #expect(model.flowTask != nil)
+        #expect(model.flowTask?.isCancelled == false)
+        model.reset()
+        #expect(model.flowTask?.isCancelled == true)
+    }
+
     @Test func APIAndPlayerErrorsMapToTheIntendedRecovery() {
         #expect(AppModel.flowFailure(for: StepkipperAPIError.invalidKey).recovery
                 == .settingsAndRetry)
@@ -306,7 +339,7 @@ struct AutoPickFlowTests {
                 .appendingPathComponent("stepkipper-autopick-\(UUID().uuidString)")),
             defaults: defaults,
             makeAPI: { StepkipperAPI(baseURL: $0, session: session) },
-            makeGeminiAPI: { GeminiAPI(session: session) })
+            makeGeminiAPI: { GeminiAPI(session: session, retryDelays: []) })
         model.captures = [
             GuideCapture(guide: VisualGuide(
                 id: "vg-1", stepId: 1, sourcePhrase: "until golden brown",

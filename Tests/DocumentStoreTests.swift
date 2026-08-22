@@ -107,6 +107,25 @@ struct DocumentStoreTests {
         #expect(listed.map(\.id) == [good.id])
     }
 
+    /// 이미지 쓰기에서 실패하면(디스크 부족 등) 예전엔 meta.json이 이미 써져 반쪽 문서가
+    /// Recent에 유령으로 남고, 재시도는 새 폴더를 만들어 같은 제목이 둘 생겼다.
+    /// 이제 숨김 임시 폴더에 다 쓴 뒤 옮기므로 실패는 목록에도 디스크에도 흔적이 없다.
+    @Test func failedSaveLeavesNoGhostDocument() throws {
+        let (store, root) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (analysis, raw) = try sampleAnalysis()
+        #expect(throws: (any Error).self) {
+            _ = try store.save(
+                videoId: "dQw4w9WgXcQ", title: "t", analysis: analysis,
+                rawAnalysis: raw, picks: [:],
+                images: ["missing-dir/vg-1.jpg": Data([0xFF])],   // 하위 폴더 없음 → 쓰기 실패
+                markdown: "# t")
+        }
+        #expect(try store.list().isEmpty)
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        #expect(leftovers.isEmpty, "남은 항목: \(leftovers)")
+    }
+
     @Test func saveWritesAllFilesAndListLoadsBack() throws {
         let (store, root) = try makeStore()
         defer { try? FileManager.default.removeItem(at: root) }

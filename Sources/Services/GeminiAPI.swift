@@ -9,10 +9,16 @@ final class GeminiAPI: Sendable {
     private static let base = "https://generativelanguage.googleapis.com/v1beta/models"
     private let session: URLSession
     private let assets: Bundle
+    /// 429 재시도 간격. 코어 analyze.generate_json과 같은 2회·5초→10초 — Retry-After가 오면
+    /// 그 값을 우선한다. 예전에는 429를 즉시 실패로 던져, 코어가 흡수하는 일시적 한도가 앱에서는
+    /// 곧장 "한도 도달" 화면이 됐다 (취소 안 된 이전 요청과 겹치면 특히 잦다).
+    private let retryDelays: [Duration]
 
-    init(session: URLSession = .shared, assets: Bundle = .main) {
+    init(session: URLSession = .shared, assets: Bundle = .main,
+         retryDelays: [Duration] = [.seconds(5), .seconds(10)]) {
         self.session = session
         self.assets = assets
+        self.retryDelays = retryDelays
     }
 
     struct AssetMissing: Error { let name: String }
@@ -88,18 +94,27 @@ final class GeminiAPI: Sendable {
             ],
         ])
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            // 시간 초과는 "인터넷 연결을 확인하세요"가 아니다 — 와이파이가 멀쩡한 사용자에게
-            // 정반대 안내가 나가 "그냥 안 되는 앱"으로 읽힌다 (실기기 리뷰). 긴 영상·느린
-            // 무료 티어에서 180초를 넘기면 그 사실을 그대로 말한다.
-            if (error as? URLError)?.code == .timedOut {
-                throw StepkipperAPIError.geminiTimeout
+        var data: Data
+        var response: URLResponse
+        var attempt = 0
+        while true {
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch {
+                // 시간 초과는 "인터넷 연결을 확인하세요"가 아니다 — 와이파이가 멀쩡한 사용자에게
+                // 정반대 안내가 나가 "그냥 안 되는 앱"으로 읽힌다 (실기기 리뷰). 긴 영상·느린
+                // 무료 티어에서 180초를 넘기면 그 사실을 그대로 말한다.
+                if (error as? URLError)?.code == .timedOut {
+                    throw StepkipperAPIError.geminiTimeout
+                }
+                throw StepkipperAPIError.geminiNetwork(String(describing: error))
             }
-            throw StepkipperAPIError.geminiNetwork(String(describing: error))
+            guard (response as? HTTPURLResponse)?.statusCode == 429,
+                  attempt < retryDelays.count else { break }
+            let retryAfter = (response as? HTTPURLResponse)?
+                .value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
+            try await Task.sleep(for: retryAfter.map { .seconds($0) } ?? retryDelays[attempt])
+            attempt += 1
         }
         guard let http = response as? HTTPURLResponse else {
             throw StepkipperAPIError.invalidResponse

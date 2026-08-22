@@ -9,7 +9,7 @@ struct AutoPickTests {
     private func makeAPI() -> GeminiAPI {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GeminiAPIStub.self]
-        return GeminiAPI(session: URLSession(configuration: config))
+        return GeminiAPI(session: URLSession(configuration: config), retryDelays: [])
     }
     private func capture(_ id: String) -> (guideId: String, phrase: String, whatToShow: String,
                                            guideText: String,
