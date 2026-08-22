@@ -121,11 +121,14 @@ struct LocalizationTests {
                     #expect(!template.contains(phrase))
                 }
             }
+            // schema.json은 브랜딩하지 않는다 — asset digest 입력이라 코어·확장과 값이 갈린다
+            // (AssetDigestTests.digestInputsAreNotBranded가 고정). 예전 이 테스트는 정반대를
+            // 요구해서 그 불일치를 보호하고 있었다.
             let schemaURL = try #require(Bundle.main.url(
                 forResource: "schema", withExtension: "json",
                 subdirectory: "skill-core/\(profile)"))
             let schema = try String(contentsOf: schemaURL, encoding: .utf8)
-            #expect(schema.contains("stepkipper \(profile) analysis result"))
+            #expect(schema.contains("stepkeeper \(profile) analysis result"))
         }
     }
 

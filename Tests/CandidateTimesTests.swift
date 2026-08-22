@@ -20,6 +20,23 @@ struct CandidateTimesTests {
                                guideType: "state")
         #expect(t.before == 9 && t.after == 11)   // 세 장이 같은 프레임이면 선택이 무의미하다
     }
+    /// duration=0(분석에 길이가 없을 때 앱이 넘기는 값)이면 예전엔 after가 0으로 접혀 영상 첫
+    /// 프레임이 후보로 들어갔다 — 코어(capture.py)와 같은 시점에 고친 회귀. 3벌 차등 실행에서
+    /// 이 케이스만 코어와 달랐다 (core (116,117,118) vs apple (116,117,0)).
+    @Test func unknownDurationDoesNotCollapseAfterToZero() {
+        let action = CandidateTimes(step: makeStep(100, 130), center: 117, duration: 0,
+                                    guideType: "action")
+        #expect(action.before == 116 && action.center == 117 && action.after == 118)
+        let state = CandidateTimes(step: makeStep(100, 130), center: 117, duration: 0,
+                                   guideType: "state")
+        #expect(state.before == 115 && state.center == 117 && state.after == 119)
+        let noStep = CandidateTimes(step: nil, center: 117, duration: 0, guideType: "state")
+        #expect(noStep.before == 115 && noStep.center == 117 && noStep.after == 119)
+        for t in [action, state, noStep] {
+            #expect(t.before <= t.center && t.center <= t.after, "시간 순서가 깨졌다: \(t)")
+        }
+    }
+
     @Test func clampsToVideoRange() {
         let t = CandidateTimes(step: makeStep(0, 99), center: 1, duration: 100,
                                guideType: "state")
