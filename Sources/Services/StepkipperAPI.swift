@@ -10,6 +10,7 @@ enum StepkipperAPIError: Error, Equatable, LocalizedError {
     case server(Int, String)   // 기타 상태코드
     case network(String)       // 연결 실패
     case geminiNetwork(String) // 직접 Gemini 호출 연결 실패
+    case geminiTimeout         // 직접 Gemini 호출이 응답 없이 시간 초과 — 연결 실패와 다르다
     case invalidResponse       // 200이지만 해석 불가
 
     var errorDescription: String? {
@@ -24,6 +25,8 @@ enum StepkipperAPIError: Error, Equatable, LocalizedError {
         case .server(let code, let detail): String(localized: "Server error") + " (HTTP \(code)) — \(detail)"
         case .network: String(localized: "Couldn't reach the server — check the server URL")
         case .geminiNetwork: String(localized: "Couldn't reach Gemini — check your internet connection")
+        case .geminiTimeout:
+            String(localized: "Analysis timed out — try again, or try a shorter video")
         case .invalidResponse: String(localized: "Couldn't read the server's response")
         }
     }

@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum FlowRecovery: Equatable {
     /// 입력 자체가 복구 불가능하다. 현재 플로우를 닫고 올바른 URL로 다시 시작해야 한다.
@@ -54,6 +57,15 @@ enum FlowStage: Equatable {
     case building
     case done(DocumentMeta)
     case failed(FlowFailure)
+
+    /// 사용자가 기다려야 하는 단계 — 화면을 깨워두고, 취소 전에 확인을 받고,
+    /// 백그라운드 전환을 중단 원인으로 기록하는 기준.
+    var isLongRunning: Bool {
+        switch self {
+        case .analyzing, .capturing, .autoPicking, .building: true
+        default: false
+        }
+    }
 }
 
 enum SharedStartTrigger {
@@ -83,7 +95,13 @@ private struct DocumentBuildPayload {
 
 @MainActor @Observable
 final class AppModel {
-    var stage: FlowStage = .idle
+    var stage: FlowStage = .idle {
+        didSet { Self.keepScreenAwake(stage.isLongRunning) }
+    }
+    /// 긴 단계 도중 앱이 백그라운드로 갔는가. 실기기에서 화면이 잠기면 앱이 서스펜드되고
+    /// 진행 중이던 Gemini 연결이 끊기는데, 그 실패가 "인터넷 연결을 확인하세요"로 보이면
+    /// 사용자는 원인을 알 수 없다 (실기기 리뷰 0번). 끊긴 이유를 정확히 말하기 위해 기록한다.
+    private(set) var wentToBackgroundDuringRun = false
     var detectedProfile = "generic"
     var profileOverride: String?
     /// E2E처럼 사람이 확인 버튼을 누르지 않는 경로에서 readyToAnalyze를 자동 통과.
@@ -123,6 +141,21 @@ final class AppModel {
         self.defaults = defaults
         self.makeAPI = makeAPI
         self.makeGeminiAPI = makeGeminiAPI
+    }
+
+    /// 앱이 백그라운드로 갔다는 신호 (ContentView의 scenePhase). 긴 단계 중이면 기록한다.
+    func noteEnteredBackground() {
+        if stage.isLongRunning { wentToBackgroundDuringRun = true }
+    }
+
+    /// 분석~조립 동안 화면 자동 잠금을 막는다. 7분짜리 포그라운드 작업인데 폰을 내려놓으면
+    /// 30초 뒤 잠금 → 서스펜드 → 실패가 **정상 사용 패턴**이었다 (실기기 리뷰 0번).
+    /// iOS 전용 — macOS는 해당 없음. 앱 확장에는 이 파일이 컴파일되지 않는다.
+    private static func keepScreenAwake(_ awake: Bool) {
+        #if canImport(UIKit) && !os(watchOS)
+        guard !KeychainStore.isRunningTests else { return }
+        UIApplication.shared.isIdleTimerDisabled = awake
+        #endif
     }
 
     /// 공유 인박스에서 다음 URL을 꺼내 분석 시작. 시작할 수 없거나 URL이 없으면 false.
@@ -237,6 +270,7 @@ final class AppModel {
         let serverURLString = (defaults.string(forKey: Settings.serverURLKey) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let gen = generation
+        wentToBackgroundDuringRun = false
         stage = .analyzing(duration: duration)
         do {
             let videoURL = "https://m.youtube.com/watch?v=\(videoId)"
@@ -271,7 +305,8 @@ final class AppModel {
             guard gen == generation else { return }
             stage = .failed(Self.flowFailure(
                 for: error,
-                fallback: String(localized: "Analysis failed — try again")))
+                fallback: String(localized: "Analysis failed — try again"),
+                interrupted: wentToBackgroundDuringRun))
         }
     }
 
@@ -451,7 +486,21 @@ final class AppModel {
         }
     }
 
-    static func flowFailure(for error: Error, fallback: String = "") -> FlowFailure {
+    /// - interrupted: 실행 중 앱이 백그라운드로 간 적이 있으면 true. 연결 실패·시간 초과가
+    ///   그 뒤에 왔다면 진짜 원인은 서스펜드이므로, 네트워크 탓 대신 그 사실을 말한다.
+    static func flowFailure(for error: Error, fallback: String = "",
+                            interrupted: Bool = false) -> FlowFailure {
+        if interrupted {
+            switch error {
+            case StepkipperAPIError.geminiNetwork, StepkipperAPIError.geminiTimeout,
+                 StepkipperAPIError.network:
+                return FlowFailure(
+                    message: String(localized: "Analysis was cut off when the screen locked or the app went to the background — keep this screen open and try again"),
+                    recovery: .retryAnalysis)
+            default:
+                break
+            }
+        }
         let message = (error as? LocalizedError)?.errorDescription
             ?? (fallback.isEmpty ? String(localized: "Analysis failed — try again") : fallback)
         let recovery: FlowRecovery
@@ -467,6 +516,7 @@ final class AppModel {
              StepkipperAPIError.modelFailure,
              StepkipperAPIError.server,
              StepkipperAPIError.geminiNetwork,
+             StepkipperAPIError.geminiTimeout,
              StepkipperAPIError.invalidResponse:
             recovery = .retryAnalysis
         default:

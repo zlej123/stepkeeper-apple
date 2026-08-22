@@ -122,6 +122,18 @@ struct GeminiAPITests {
             }
         }
     }
+
+    /// 시간 초과는 연결 실패가 아니다 — 와이파이가 멀쩡한 사용자에게 "인터넷 연결을 확인하세요"가
+    /// 나가면 정반대 안내다 (실기기 리뷰). 긴 영상에서 180초를 넘기면 그 사실을 말해야 한다.
+    @Test func timeoutIsNotReportedAsANetworkFailure() async throws {
+        defer { reset() }
+        GeminiAPIStub.shared.networkError = URLError(.timedOut)
+        await #expect(throws: StepkipperAPIError.geminiTimeout) {
+            _ = try await self.makeAPI().analyze(
+                videoURL: "https://youtu.be/4ioPBiTWm3M", profile: "generic",
+                language: "ko", duration: 10, geminiKey: "k")
+        }
+    }
 }
 
 struct AssetDigestTests {
