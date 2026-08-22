@@ -128,6 +128,11 @@ final class AppModel {
     private var pendingBuild: DocumentBuildPayload?
     /// reset() 시 증가 — 취소 뒤 도착한 비동기 결과가 stage를 덮어쓰지 않게 한다
     private var generation = 0
+    /// 진행 중인 플로우 Task. 세대 가드는 늦게 온 결과를 *무시*할 뿐 요청을 *멈추지*는 못해서,
+    /// 취소 뒤에도 Gemini 요청이 끝까지 달려 무료 쿼터·배터리를 태우고, 곧바로 재시작하면
+    /// 동시 2요청이 돼 429 확률이 올랐다. reset()이 이 Task를 취소하면 URLSession·캡처
+    /// await가 협조적으로 끊긴다.
+    private(set) var flowTask: Task<Void, Never>?
 
     init(keychain: any SecretStoring = KeychainStore.geminiKey,
          documentStore: DocumentStore? = nil,
@@ -207,7 +212,16 @@ final class AppModel {
     func deleteDocument(id: String) { try? store.delete(id: id) }
 
     func start(urlString: String) async {
-        await start(urlString: urlString, clearProfileOverride: true)
+        await run { await self.start(urlString: urlString, clearProfileOverride: true) }
+    }
+
+    /// 공개 진입점의 본문을 소유 Task로 감싼다. 이전 플로우가 있으면 먼저 취소한다 —
+    /// 새 시작이 기존 플로우 위에 겹치는 경로(공유 픽업·재시작)에서 요청이 두 벌 달리지 않게.
+    private func run(_ body: @escaping @MainActor () async -> Void) async {
+        flowTask?.cancel()
+        let task = Task { await body() }
+        flowTask = task
+        await task.value
     }
 
     private func start(urlString: String, clearProfileOverride: Bool) async {
@@ -245,7 +259,7 @@ final class AppModel {
             detectedProfile = Self.detectProfile(title: meta.title)
             pendingDuration = meta.duration
             stage = .readyToAnalyze(duration: meta.duration, title: meta.title)
-            if autoContinue { await confirmAnalyze() }
+            if autoContinue { await performAnalysis(videoId: videoId, duration: meta.duration) }
         } catch {
             guard gen == generation else { return }
             stage = .failed(Self.flowFailure(
@@ -256,7 +270,7 @@ final class AppModel {
 
     func confirmAnalyze() async {
         guard let videoId = currentVideoId, let duration = pendingDuration else { return }
-        await performAnalysis(videoId: videoId, duration: duration)
+        await run { await self.performAnalysis(videoId: videoId, duration: duration) }
     }
 
     /// 분석 → (Task 11 전까지는 항상) 링크 문서 저장
@@ -338,7 +352,12 @@ final class AppModel {
     func captureCandidates(result: AnalyzeResult) async {
         pendingResult = result
         let steps = result.analysis.stepsByID
-        let guides = result.analysis.visualGuides.filter { $0.bestVisualTimestamp != nil }
+        // 중복 id는 첫 가이드만 캡처한다 — ForEach(captures)의 id 충돌(정의되지 않은 동작)과
+        // 같은 가이드 3장을 두 번 캡처하는 낭비를 함께 막는다.
+        var seenIDs = Set<String>()
+        let guides = result.analysis.visualGuides.filter {
+            $0.bestVisualTimestamp != nil && seenIDs.insert($0.id).inserted
+        }
         guard !guides.isEmpty else {
             await buildDocument(result: result, picks: [:], images: [:])
             return
@@ -368,7 +387,7 @@ final class AppModel {
         await runAutoPickIfEnabled(gen: gen)
         guard gen == generation else { return }
         stage = .picking
-        if autoContinue { await finishPicking(picks: suggestedPicks()) }
+        if autoContinue { await assemble(picks: suggestedPicks()) }
     }
 
     /// 설정이 켜져 있으면 Gemini vision으로 후보를 고른다. 실패해도 흐름은 계속되고
@@ -419,14 +438,21 @@ final class AppModel {
 
     /// center가 살아 있으면 center, 아니면 none (확장의 기본 체크와 동일)
     func defaultPicks() -> [String: String] {
-        Dictionary(uniqueKeysWithValues: captures.map { capture in
+        // 모델이 같은 guide id를 두 번 줄 수 있다 (스키마는 형식만 강제하고 유일성은 표현 못 한다;
+        // 코어 contract.py는 이를 계약 위반으로 실측했다). uniqueKeysWithValues는 중복에 트랩해
+        // 분석·캡처를 다 마친 뒤 픽커 진입에서 앱이 죽었다 — 첫 항목을 남긴다.
+        Dictionary(captures.map { capture in
             (capture.guide.id,
              capture.candidates.contains { $0.slot == "center" && $0.jpeg != nil }
                 ? "center" : "none")
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     func finishPicking(picks: [String: String]) async {
+        await run { await self.assemble(picks: picks) }
+    }
+
+    private func assemble(picks: [String: String]) async {
         guard let result = pendingResult else { return }
         var images: [String: Data] = [:]
         for capture in captures {
@@ -526,6 +552,10 @@ final class AppModel {
     }
 
     func retry() async {
+        await run { await self.performRetry() }
+    }
+
+    private func performRetry() async {
         guard case .failed(let failure) = stage else { return }
         switch failure.recovery {
         case .closeOnly:
@@ -544,6 +574,7 @@ final class AppModel {
 
     func reset() {
         generation += 1
+        flowTask?.cancel()
         stage = .idle
         currentVideoId = nil
         currentURLString = nil

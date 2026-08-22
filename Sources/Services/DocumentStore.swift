@@ -52,21 +52,31 @@ final class DocumentStore: Sendable {
             counter += 1
         }
         let folder = folderURL(id: id)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        let meta = DocumentMeta(id: id, title: title, videoId: videoId,
-                                profile: analysis.profile ?? "generic",
-                                language: analysis.outputLanguage ?? "ko", createdAt: now)
-        let encoder = Self.makeEncoder()
-
-        try Data(markdown.utf8).write(to: folder.appendingPathComponent("document.md"))
-        try encoder.encode(meta).write(to: folder.appendingPathComponent("meta.json"))
-        try rawAnalysis.write(to: folder.appendingPathComponent("analysis.json"))
-        try encoder.encode(picks).write(to: folder.appendingPathComponent("picks.json"))
-        for (name, data) in images {
-            try data.write(to: folder.appendingPathComponent(name))
+        // 숨김 임시 폴더에 전부 쓴 뒤 한 번에 옮긴다. 예전에는 meta.json을 두 번째로 써서
+        // 이미지 쓰기가 실패하면(디스크 부족 등) 반쪽 문서가 Recent에 유령으로 남고, 재시도는
+        // 새 폴더를 만들어 같은 제목이 둘 생겼다. list()는 숨김 파일을 건너뛰므로 쓰다 만
+        // 폴더는 목록에 보이지 않고, 실패하면 지운다.
+        let staging = root.appendingPathComponent(".saving-\(id)", isDirectory: true)
+        try? FileManager.default.removeItem(at: staging)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        do {
+            let meta = DocumentMeta(id: id, title: title, videoId: videoId,
+                                    profile: analysis.profile ?? "generic",
+                                    language: analysis.outputLanguage ?? "ko", createdAt: now)
+            let encoder = Self.makeEncoder()
+            try Data(markdown.utf8).write(to: staging.appendingPathComponent("document.md"))
+            try rawAnalysis.write(to: staging.appendingPathComponent("analysis.json"))
+            try encoder.encode(picks).write(to: staging.appendingPathComponent("picks.json"))
+            for (name, data) in images {
+                try data.write(to: staging.appendingPathComponent(name))
+            }
+            try encoder.encode(meta).write(to: staging.appendingPathComponent("meta.json"))
+            try FileManager.default.moveItem(at: staging, to: folder)
+            return meta
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
         }
-        return meta
     }
 
     func list() throws -> [DocumentMeta] {

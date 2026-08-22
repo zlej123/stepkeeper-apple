@@ -4,10 +4,10 @@ import Foundation
 
 @Suite(.serialized)
 struct GeminiAPITests {
-    private func makeAPI() -> GeminiAPI {
+    private func makeAPI(retryDelays: [Duration] = []) -> GeminiAPI {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GeminiAPIStub.self]
-        return GeminiAPI(session: URLSession(configuration: config))
+        return GeminiAPI(session: URLSession(configuration: config), retryDelays: retryDelays)
     }
     private func reset() { GeminiAPIStub.shared.reset() }
 
@@ -132,6 +132,33 @@ struct GeminiAPITests {
             _ = try await self.makeAPI().analyze(
                 videoURL: "https://youtu.be/4ioPBiTWm3M", profile: "generic",
                 language: "ko", duration: 10, geminiKey: "k")
+        }
+    }
+
+    /// 일시적 429는 코어(analyze.generate_json)처럼 물러났다 다시 시도한다 — 즉시 "한도 도달"
+    /// 화면으로 보내지 않는다. 재시도 횟수는 retryDelays 길이, 한도를 넘기면 그때 rateLimited.
+    @Test func transient429IsRetriedBeforeGivingUp() async throws {
+        defer { reset() }
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock(); private var n = 0
+            func next() -> Int { lock.withLock { n += 1; return n } }
+            var value: Int { lock.withLock { n } }
+        }
+        let calls = Counter()
+        GeminiAPIStub.shared.handler = { _ in
+            calls.next() < 3 ? (429, Data("{}".utf8))
+                : (200, Data(#"{"candidates":[{"content":{"parts":[{"text":"{\"ok\":true}"}]}}]}"#.utf8))
+        }
+        let result = try await makeAPI(retryDelays: [.zero, .zero]).generateJSON(
+            parts: [["text": "x"]], schema: ["type": "object"], geminiKey: "k")
+        #expect(result["ok"] as? Bool == true)
+        #expect(calls.value == 3)
+
+        // 재시도를 다 써도 429면 그제야 한도 도달
+        GeminiAPIStub.shared.handler = { _ in (429, Data("{}".utf8)) }
+        await #expect(throws: StepkipperAPIError.rateLimited) {
+            _ = try await self.makeAPI(retryDelays: [.zero]).generateJSON(
+                parts: [["text": "x"]], schema: ["type": "object"], geminiKey: "k")
         }
     }
 }
